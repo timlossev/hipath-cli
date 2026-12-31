@@ -1,6 +1,6 @@
 # hipath-cli
 
-Command-line access to Siemens HiPath 3000 phone systems, without the Windows
+Command-line access to HiPath 3000 phone systems, without the Windows
 Manager T / Manager E software.
 
 Manager T includes an "Online" mode that emulates the system's admin telephone:
@@ -17,8 +17,8 @@ The protocol was worked out from captured traffic and is described in
 [docs/PROTOCOL.md](docs/PROTOCOL.md). The original scripts date from 2010 and were used
 with HiPath 3000 series systems, including the 3800. The current version has been
 tested against a simulated system and recorded traffic, not yet against real
-hardware. This is an unofficial project, not affiliated with or
-supported by Siemens or Unify. Use it only on systems you are authorized to
+hardware. This is an unofficial project, not affiliated with or supported by the
+manufacturer. Use it only on systems you are authorized to
 administer.
 
 ## Requirements
@@ -148,7 +148,7 @@ Running the script again with the same `--writeto` file adds only the new entrie
 `--terminal` needs a dialer: anything that offers a modem AT command prompt on a
 TCP port, such as a router with ISDN or a Linux machine with a modem or ISDN card.
 
-The original setup was a CentOS machine with an AVM Fritz! PCI card, isdn4linux
+The original setup was a CentOS machine with a PCI ISDN card, isdn4linux
 (which emulates modems on `/dev/ttyI0` and up) and remserial
 1.4 (by Paul Davis, GPL) to expose a modem over TCP:
 

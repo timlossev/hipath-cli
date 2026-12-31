@@ -1,6 +1,6 @@
 # HiPath 3000 remote administration protocol
 
-These notes come from traffic captured in 2010 between the Siemens Manager
+These notes come from traffic captured in 2010 between the HiPath Manager
 software and a HiPath 3800 (firmware `HE645P.00.046`). They are incomplete, and
 anything marked "probably" is a guess. All byte values are in hex.
 
