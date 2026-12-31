@@ -102,6 +102,7 @@ is new_entries([qw(a b)], [qw(a b c)]), 2, "appends";
 is new_entries([qw(a b c)], [qw(b c d)]), 2, "log rotated";
 is new_entries([qw(a r b r)], [qw(a r b r r)]), 4, "repeated entry";
 is new_entries([qw(x)], [qw(a b)]), 0, "no overlap";
+is new_entries([qw(x r)], [qw(r y r)]), 1, "ambiguous repeat loses nothing";
 is new_entries([qw(a b)], [qw(a b)]), 2, "nothing new";
 
 done_testing;

@@ -49,7 +49,7 @@ sub new {
 	return unless defined $opt{terminal} || defined $opt{direct};
 	return unless $opt{auth} || defined $opt{"auth-as"};
 
-	my $self = bless { opt => \%opt, buffer => "", dialup => 0 }, $class;
+	my $self = bless { opt => \%opt, buffer => "", junk => "", dialup => 0, on_call => 0, logged_in => 0 }, $class;
 	my ($login, $hash) =
 		parse_credentials(defined $opt{"auth-as"} ? $opt{"auth-as"} : $DEFAULT_CREDENTIALS);
 	$self->{login} = { login => $login, hash => $hash, pin => $opt{pin} };
@@ -101,6 +101,7 @@ sub nap { select undef, undef, undef, shift }
 # Connects and logs in. Returns the login reply.
 sub connect {
 	my $self = shift;
+	$SIG{PIPE} = "IGNORE";    # a lost connection is reported by send
 	my $t = $self->{telnet} = Net::Telnet->new(
 		Timeout    => $DIAL_TIMEOUT,
 		Port       => $self->{port},
@@ -121,10 +122,11 @@ sub connect {
 sub read_login_reply {
 	my ($self, $optional) = @_;
 	my $reply;
-	$self->read_frames(sub { $reply ||= parse_login_reply(shift) });
+	$self->wait_for(sub { $reply = parse_login_reply(shift) });
 	return if $optional && !$reply;
 	die "No login reply from the system\n" unless $reply;
 	die "Login refused, check the PIN and account\n" unless $reply->{ok};
+	$self->{logged_in} = 1;
 	$self->status("Logged in, firmware " . ($reply->{firmware} || "unknown"));
 	return $reply;
 }
@@ -158,6 +160,7 @@ sub dial {
 
 	foreach my $attempt (1 .. $DIAL_ATTEMPTS) {
 		$self->status("Calling $opt->{terminal}, attempt $attempt of $DIAL_ATTEMPTS");
+		$self->{on_call} = 1;
 		if ($self->at("ATDT$opt->{terminal}", "CONNECT")) {
 			$self->{dialup} = 1;
 			return if !$opt->{callback} || $self->request_callback;
@@ -171,13 +174,16 @@ sub dial {
 
 sub hang_up {
 	my $self = shift;
+	# The escape sequence only works with a pause on both sides and no line break.
+	sleep 2;
+	$self->{telnet}->put("+++");
+	sleep 2;
 	$self->{telnet}->telnetmode(1);
-	$self->{telnet}->print("+++");
-	sleep 2;
-	$self->{telnet}->print("ATH0");
-	sleep 2;
 	$self->{telnet}->buffer_empty;
-	$self->{buffer} = "";
+	$self->{telnet}->print("ATH0");
+	$self->{telnet}->waitfor(Match => "/OK|NO CARRIER/i", Timeout => 5);
+	$self->{buffer} = $self->{junk} = "";
+	$self->{on_call} = 0;
 }
 
 # Returns true once the system has called back and the line is up.
@@ -192,6 +198,7 @@ sub request_callback {
 	$self->hang_up;
 
 	$self->status("Waiting for the call");
+	$self->{on_call} = 1;
 	if ($self->{telnet}->waitfor('/RING/i') && $self->at("ATA", "CONNECT")) {
 		$self->status("Call answered");
 		return 1;
@@ -215,12 +222,13 @@ sub send {
 # Passes each received frame to $handler. Returns when the handler returns true,
 # or when the line goes quiet. Returns the number of frames read.
 sub read_frames {
-	my ($self, $handler, $timeout) = @_;
-	my $quiet = $self->{dialup} ? 3 : 1;
-	$timeout = $REPLY_TIMEOUT + ($self->{dialup} ? 3 : 0) unless defined $timeout;
+	my ($self, $handler, $timeout, $quiet) = @_;
+	$quiet = $self->{dialup} ? 3 : 1 unless defined $quiet;
+	$timeout = $self->reply_timeout unless defined $timeout;
 	my $count = 0;
 	while (1) {
 		my ($frames, $junk) = extract_frames(\$self->{buffer});
+		$self->{junk} = substr("$self->{junk}$junk", -20) if length $junk;
 		while (my $f = shift @$frames) {
 			$count++;
 			next unless $handler->($f);
@@ -229,7 +237,7 @@ sub read_frames {
 				. $self->{buffer};
 			return $count;
 		}
-		die "Lost carrier\n" if "$junk$self->{buffer}" =~ /NO CARRIER/;
+		die "Lost carrier\n" if "$self->{junk}$self->{buffer}" =~ /NO CARRIER/;
 
 		my $data = $self->{telnet}->get(Timeout => $count ? $quiet : $timeout);
 		if (!defined $data) {
@@ -238,6 +246,15 @@ sub read_frames {
 		}
 		$self->{buffer} .= $data;
 	}
+}
+
+sub reply_timeout { return $REPLY_TIMEOUT + ($_[0]{dialup} ? 3 : 0) }
+
+# Like read_frames, but gives the wanted frame the full time to arrive even if
+# other frames come first.
+sub wait_for {
+	my ($self, $handler) = @_;
+	return $self->read_frames($handler, ($self->reply_timeout) x 2);
 }
 
 # Opens the admin phone session.
@@ -253,14 +270,24 @@ sub keep_alive { $_[0]->send(frame("\$", 3, "d\x01\x05")) }
 
 sub log_off {
 	my $self = shift;
+	$self->{logged_in} = 0;
 	$self->send(frame("\$", 3, "d\x04\x00"), frame("\$", 2, ""));
 }
 
+# Safe to call at any point, including after an error.
 sub disconnect {
 	my $self = shift;
-	$self->status("Logging off");
-	eval { $self->log_off };
-	$self->{telnet}->close;
+	my $t = $self->{telnet} or return;
+	if ($self->{logged_in}) {
+		$self->status("Logging off");
+		eval { $self->log_off };
+	}
+	if ($self->{on_call} && !$t->eof) {
+		$self->status("Hanging up");
+		eval { $self->hang_up };
+	}
+	$t->close;
+	delete $self->{telnet};
 }
 
 1;

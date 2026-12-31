@@ -253,7 +253,7 @@ sub new_entries {
 	foreach my $i (0 .. $#$new) {
 		my $run = 0;
 		$run++ while $run <= $i && $run < @$saved && $new->[ $i - $run ] eq $saved->[ -1 - $run ];
-		($best, $start) = ($run, $i + 1) if $run > 0 && $run >= $best;
+		($best, $start) = ($run, $i + 1) if $run > 0 && $run > $best;
 	}
 	return $start;
 }

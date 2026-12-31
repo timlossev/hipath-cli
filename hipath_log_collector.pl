@@ -17,9 +17,13 @@ my %opt = (init_default => "ATZE0");
 my $parsed = GetOptions(\%opt, HiPath::Session::option_spec(), "writeto=s", "help");
 $opt{quiet} = 1 unless $opt{debug};
 
+# Turn Ctrl-C into an error, so the session is closed properly.
+$SIG{INT} = $SIG{TERM} = sub { die "Interrupted\n" };
+
+my $session;
 my $ok = eval {
-	my $session = $parsed && !$opt{help} ? HiPath::Session->new(%opt) : undef;
-	usage() unless $session;
+	$session = $parsed && !$opt{help} ? HiPath::Session->new(%opt) : undef;
+	usage($opt{help} ? 0 : 255) unless $session;
 
 	my $reply = $session->connect;
 	my $login_time = time;
@@ -37,18 +41,20 @@ my $ok = eval {
 };
 if (!$ok) {
 	print STDERR "ERROR: $@";
+	eval { $session->disconnect } if $session;
 	exit 255;
 }
 exit 0;
 
 sub usage {
+	my $code = shift;
 	print "Usage: $0 --direct=HOST|--terminal=NUMBER --auth|--auth-as=LOGIN:HASH [options]\n\n";
 	print HiPath::Session::common_help();
 	print <<'HELP';
   --writeto=FILE        write the event log to a file, or add new entries to it
   --debug               print status messages
 HELP
-	exit 255;
+	exit $code;
 }
 
 # Request sequence replayed from a capture. The meaning of each step is unknown.
@@ -76,7 +82,7 @@ sub download {
 	while (1) {
 		$session->send(frame("!", 3, "\x00B\xFF\x01\x01"));
 		my ($got, $end);
-		$session->read_frames(sub {
+		$session->wait_for(sub {
 			my $f = shift;
 			return 0 unless $f->{type} eq "!" && $f->{payload} =~ /\A ([PV])/;
 			return $end = 1 if $1 eq "V";
@@ -86,6 +92,7 @@ sub download {
 		last if $end;
 		if ($got) {
 			$blocks++;
+			$timeouts = 0;
 			# Some systems send empty blocks instead of an end marker.
 			last if $data =~ /\0{100}\z/;
 			if ($blocks >= $MAX_BLOCKS) {

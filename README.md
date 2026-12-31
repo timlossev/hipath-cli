@@ -206,7 +206,7 @@ prove t/
 ```
 
 `t/scripts.t` runs both scripts against a simulated system on the local machine.
-Dialing is not covered.
+`t/failures.t` covers dialing, callback and lost connections with a simulated modem.
 
 ## License
 

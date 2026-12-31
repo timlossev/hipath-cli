@@ -25,10 +25,15 @@ if ($opt{debug}) {
 	$opt{direct} = "localhost:23";
 }
 
+# Turn Ctrl-C into an error, so the session is closed properly.
+$SIG{INT} = $SIG{TERM} = sub { die "Interrupted\n" };
+
+my $session;
 my $ok = eval {
-	my $session = $parsed && !$opt{help} ? HiPath::Session->new(%opt) : undef;
-	usage() unless $session;
+	$session = $parsed && !$opt{help} ? HiPath::Session->new(%opt) : undef;
+	usage($opt{help} ? 0 : 255) unless $session;
 	my @batch = defined $opt{encode} ? key_frames($opt{encode}) : ();
+	die "--encode needs at least one key\n" if defined $opt{encode} && !@batch;
 	$session->connect;
 	run($session, @batch);
 	$session->disconnect;
@@ -36,11 +41,13 @@ my $ok = eval {
 };
 if (!$ok) {
 	print STDERR "ERROR: $@";
+	eval { $session->disconnect } if $session;
 	exit 255;
 }
 exit 0;
 
 sub usage {
+	my $code = shift;
 	print "Usage: $0 --direct=HOST|--terminal=NUMBER --auth|--auth-as=LOGIN:HASH [options]\n\n";
 	print HiPath::Session::common_help();
 	print <<'HELP';
@@ -49,7 +56,7 @@ sub usage {
                         4 seconds, 20 by default
   --debug               connect to localhost:23 instead of the real system
 HELP
-	exit 255;
+	exit $code;
 }
 
 sub key_help {
