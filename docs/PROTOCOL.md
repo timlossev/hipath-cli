@@ -5,8 +5,8 @@ software and a HiPath 3800 (firmware `HE645P.00.046`). They are incomplete, and
 anything marked "probably" is a guess. All byte values are in hex.
 
 The protocol runs over TCP port 7000, or over a modem or ISDN connection once
-the call is up. These notes describe the TCP form. The captured ISDN callback
-requests carry extra framing around the same fields.
+the call is up. Frames are the same in both cases, but the captured
+ISDN traffic wraps each one as described in [ISDN framing](#isdn-framing).
 
 ## Frames
 
@@ -21,6 +21,37 @@ TYPE  SUBTYPE  LENGTH  PAYLOAD
 | `21` (`!`) | Login and data transfer |
 | `24` (`$`) | Admin phone session |
 | `27` (`'`) | Seen when an event log download starts |
+
+## ISDN framing
+
+In the ISDN captures, each frame is wrapped in the style of older serial
+protocols such as BSC:
+
+```text
+10 02  FRAME  10 03  CHECKSUM
+```
+
+- `10 02` (DLE STX) marks the start and `10 03` (DLE ETX) the end.
+- Every `10` inside the frame is sent twice. The frame's own `LENGTH` byte does
+  not count the extra bytes.
+- The checksum is the sum of all bytes after `10 02`, up to and including `10 03`
+  and with the doubled bytes counted twice, modulo 256.
+
+For example, the disconnect frame `24 02 00` would be sent as follows, because
+`24 + 02 + 00 + 10 + 03 = 39`:
+
+```text
+10 02  24 02 00  10 03  39
+```
+
+The checksum rule was worked out from nine captured login and callback requests.
+Eight match exactly. The ninth matches if two PIN bytes missing from the capture
+are restored. `FF` bytes also appear doubled in some of these captures, but they
+count once in the length and the checksum, so the doubling probably comes from the
+connection to the ISDN router and not from this protocol.
+
+The TCP captures have no such wrapping. The scripts do not add it on dialed
+connections either.
 
 ## Login
 
